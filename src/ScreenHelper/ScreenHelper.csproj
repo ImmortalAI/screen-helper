@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>ScreenHelper</AssemblyName>
+    <RootNamespace>ScreenHelper</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Screen Helper</Product>
+    <Description>Global-hotkey screen-region assistant that queries the Claude CLI and shows the answer in a capture-excluded overlay.</Description>
+  </PropertyGroup>
+
+</Project>
