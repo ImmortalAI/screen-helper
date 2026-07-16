@@ -65,8 +65,6 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="CopyButton" Style="{StaticResource IconButton}"
                                 Content="Копировать" Click="OnCopy" Visibility="Collapsed" />
-                        <Button x:Name="CloseButton" Style="{StaticResource IconButton}"
-                                Content="&#x2715;" Click="OnClose" />
                     </StackPanel>
                 </Grid>
             </Border>

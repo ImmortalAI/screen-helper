@@ -3,7 +3,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Threading.Tasks;
-using System.Windows.Media.Imaging;
 using ScreenHelper.Capture;
 using ScreenHelper.Claude;
 using ScreenHelper.Native;
@@ -31,7 +30,6 @@ internal sealed class AppController : IDisposable
     private IntPtr _trayIconHandle = IntPtr.Zero;
 
     private ResultWindow? _resultWindow;
-    private bool _selecting;
 
     public AppController(WpfApp app)
     {
@@ -107,45 +105,26 @@ internal sealed class AppController : IDisposable
 
     private async void RunCaptureFlow()
     {
-        if (_selecting)
-            return;
-
-        _selecting = true;
-        Bitmap? full = null;
+        ResultWindow? window = null;
         try
         {
-            // Close any previous answer so it can't leak into the fresh freeze-frame,
-            // then grab a clean shot of the whole desktop.
+            // Close any previous answer so it can't leak into the fresh shot, then grab a
+            // clean full-screen capture of the whole virtual desktop.
             CloseResultWindow();
-            full = ScreenCapture.CaptureVirtualScreen();
-            BitmapSource frozen = ScreenCapture.ToBitmapSource(full);
 
-            var selector = new RegionSelectWindow(frozen);
-            bool? ok = selector.ShowDialog();
-            _selecting = false; // selection done; allow a new hotkey while a query runs
-
-            if (ok != true || selector.SelectedPixelRegion is not { } region)
-                return;
-
-            // Persist the crop into a per-shot working dir; Claude reads it by filename.
             string workDir = Path.Combine(Path.GetTempPath(), "ScreenHelper");
-            Directory.CreateDirectory(workDir);
             string fileName = $"shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
             string filePath = Path.Combine(workDir, fileName);
-            ScreenCapture.CropToPng(full, region, filePath);
 
-            var window = ShowLoadingWindow();
+            using (var full = ScreenCapture.CaptureVirtualScreen())
+                ScreenCapture.SavePng(full, filePath);
+
+            window = ShowLoadingWindow();
             await QueryClaudeAsync(window, fileName, workDir, filePath);
         }
         catch (Exception ex)
         {
-            _selecting = false;
-            ShowErrorInResult(null, $"Ошибка: {ex.Message}");
-        }
-        finally
-        {
-            _selecting = false;
-            full?.Dispose();
+            ShowErrorInResult(window, $"Ошибка: {ex.Message}");
         }
     }
 

@@ -1,8 +1,8 @@
-# Screen Helper
+# AGENTS.md — Screen Helper
 
 Гид по кодовой базе для правок. Приложение: по глобальному хоткею делает снимок
-области экрана, шлёт его в установленный `claude` CLI и показывает ответ в оверлее,
-**невидимом на записи экрана**.
+**всего экрана**, сразу шлёт его в установленный `claude` CLI и показывает ответ в
+оверлее, **невидимом на записи экрана**.
 
 Стек: **C# / .NET 8 / WPF** (+ WinForms только ради `NotifyIcon`). Платформа:
 **Windows 10 2004+ / Windows 11** (нужен `WDA_EXCLUDEFROMCAPTURE`). Собирается и
@@ -15,9 +15,8 @@
 1. **Невидимость на записи.** Каждый оверлей помечается
    `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` — виден пользователю, но
    исключён из захвата (OBS/Teams/Zoom/Win+G/PrintScreen).
-2. **Скриншот без нашего UI.** Снимок делается **до** показа любого оверлея; область
-   вырезается из этого готового кадра, а не из живого экрана. Наш интерфейс физически
-   не может попасть в картинку, уходящую в Claude.
+2. **Скриншот без нашего UI.** Перед снимком закрывается предыдущая карточка ответа,
+   так что наш интерфейс не попадает в картинку, уходящую в Claude.
 3. **«Не создавать окон».** Формально окна есть (иначе флаг на HWND не поставить), но
    это безрамочные topmost-HUD: без заголовка, без панели задач, без Alt+Tab.
 
@@ -29,7 +28,7 @@
 src/ScreenHelper/
   App.xaml(.cs)            Точка входа. ShutdownMode=OnExplicitShutdown (живёт в трее).
   AppController.cs         ★ Оркестратор: трей, хоткей, весь сценарий. Начинать чтение отсюда.
-  Settings.cs              config.json в %APPDATA%\ScreenHelper. Дефолты на всё.
+  Settings.cs              config.json в %APPDATA%\ScreenHelper. Дефолты на всё (в т.ч. промпт).
   app.manifest             PerMonitorV2 DPI + asInvoker + supportedOS Win10/11.
 
   Native/
@@ -39,18 +38,20 @@ src/ScreenHelper/
     HotKeyManager.cs       Регистрация хоткея через невидимый HwndSource, событие Pressed.
 
   Capture/
-    ScreenCapture.cs       Снимок всего виртуального экрана (GDI), вырез региона в PNG,
-                           конвертация Bitmap -> BitmapSource для показа.
+    ScreenCapture.cs       Снимок всего виртуального экрана (GDI) + сохранение в PNG.
 
   Claude/
     ClaudeClient.cs        Запуск `claude -p`, промпт через stdin, чтение stdout, таймаут.
 
   Ui/
-    RegionSelectWindow     Полноэкранный оверлей выбора области (замороженный кадр + рамка).
-    ResultWindow           Карточка: спиннер загрузки -> текст ответа/ошибки.
+    ResultWindow           Карточка: спиннер загрузки -> текст ответа/ошибки. Без кнопки
+                           закрытия; авто-исчезает через 5 с, если мышь не наведена.
 ```
 
 ★ = главный файл. Почти любая правка логики начинается с `AppController.cs`.
+
+> Модуль выделения области (`RegionSelectWindow`) удалён — теперь всегда снимается весь
+> экран и сразу отправляется.
 
 ---
 
@@ -60,45 +61,31 @@ src/ScreenHelper/
 через `Dispatcher.Invoke`). Триггеры: хоткей, двойной клик по трею, пункт меню «Сделать
 скриншот» — все зовут один и тот же метод.
 
-1. **Гард `_selecting`.** Если выбор области уже идёт — выходим (защита от повторного входа).
-   Флаг сбрасывается сразу после закрытия оверлея выбора, поэтому во время запроса к Claude
-   можно начать новый скриншот.
-2. **`CloseResultWindow()`** — закрываем предыдущую карточку ответа, чтобы она не попала в
-   новый замороженный кадр (её HWND исключён из захвата, но перестраховываемся).
-3. **`ScreenCapture.CaptureVirtualScreen()`** — `Graphics.CopyFromScreen` по метрикам
-   `SM_*VIRTUALSCREEN` (физические пиксели, т.к. процесс DPI-aware). Возвращает `Bitmap full`.
-4. **`ScreenCapture.ToBitmapSource(full)`** — копия пикселей в замороженный `BitmapSource`
-   (независим от `full`, `Freeze()`).
-5. **`RegionSelectWindow.ShowDialog()`** (модально). Пользователь тянет рамку. Вернёт
-   `SelectedPixelRegion` (в пикселях кадра) или null при `Esc`/right-click/микро-выделении.
-6. **Вырез:** `ScreenCapture.CropToPng(full, region, filePath)` в
-   `%TEMP%\ScreenHelper\shot_<timestamp>.png`. Рабочая папка = этот каталог.
-7. **`ShowLoadingWindow()`** — новая `ResultWindow` со спиннером, сохраняется в `_resultWindow`.
-8. **`QueryClaudeAsync(window, ...)`** → `ClaudeClient.AskAsync(prompt, workDir)`:
-   промпт (`PromptTemplate` с подстановкой `{FILE}`) уходит в stdin, ответ читается из stdout.
-9. **Показ результата:** если `window.IsLoaded` (пользователь не закрыл карточку) —
+1. **`CloseResultWindow()`** — закрываем предыдущую карточку ответа, чтобы она не попала в
+   новый снимок (её HWND исключён из захвата, но перестраховываемся).
+2. **`ScreenCapture.CaptureVirtualScreen()`** — `Graphics.CopyFromScreen` по метрикам
+   `SM_*VIRTUALSCREEN` (все мониторы, физические пиксели, т.к. процесс DPI-aware). Bitmap
+   сохраняется в `%TEMP%\ScreenHelper\shot_<timestamp>.png` через `SavePng` и сразу
+   освобождается (`using`).
+3. **`ShowLoadingWindow()`** — новая `ResultWindow` со спиннером, сохраняется в `_resultWindow`.
+4. **`QueryClaudeAsync(window, ...)`** → `ClaudeClient.AskAsync(prompt, workDir)`:
+   промпт (`PromptTemplate` с подстановкой `{FILE}` = имя файла) уходит в stdin, ответ
+   читается из stdout. Рабочая папка процесса = каталог со скриншотом.
+5. **Показ результата:** если `window.IsLoaded` (карточку не закрыли/не заменили) —
    `window.ShowResult(...)` либо `window.ShowError(...)`. PNG удаляется в `finally`.
-
-`full` живёт до конца (dispose в `finally`) — используется только на шаге 6, дальше не нужен,
-но освобождается после await (упрощение; можно освобождать раньше при оптимизации памяти).
+6. **Авто-исчезновение:** `ShowResult/ShowError` запускают в `ResultWindow` таймер на 5 с;
+   по истечении окно само закрывается. Таймер на паузе, пока мышь над карточкой.
 
 ---
 
 ## Ключевые инварианты и «почему так» (не сломать при правках)
 
-- **Порядок «снимок → показ оверлея» нельзя менять.** Если показать оверлей до
-  `CaptureVirtualScreen()`, он попадёт в кадр. Вырез всегда из `full`, не из живого экрана.
+- **Порядок «закрыть старую карточку → снять экран» нельзя менять.** `CloseResultWindow()`
+  идёт до `CaptureVirtualScreen()`, иначе прошлый ответ засветится в новом снимке.
 
 - **`WindowShield.Apply(this)` вызывается в `SourceInitialized`**, не раньше — до этого
-  момента HWND ещё не существует и `SetWindowDisplayAffinity` не на что ставить. Это верно
-  и для `RegionSelectWindow`, и для `ResultWindow`. Любое новое видимое окно ДОЛЖНО вызывать
-  `WindowShield.Apply`, иначе оно будет видно на записи.
-
-- **Маппинг DIP → пиксели** в `RegionSelectWindow.DipToPixels`: окно растянуто на
-  виртуальный экран в DIP, замороженная картинка (`Stretch=Fill`) заполняет его целиком,
-  поэтому масштаб = `frozen.PixelWidth / Root.ActualWidth`. Это делает вырез пиксельно точным
-  независимо от DPI. Регион отсчитывается от левого-верхнего угла кадра (= начало
-  виртуального экрана). Не заменять на `e.GetPosition` в абсолютных координатах без пересчёта.
+  момента HWND ещё не существует и `SetWindowDisplayAffinity` не на что ставить. Любое новое
+  видимое окно ДОЛЖНО вызывать `WindowShield.Apply`, иначе оно будет видно на записи.
 
 - **Промпт идёт через stdin, не как аргумент.** `claude -p` читает промпт из stdin (проверено).
   Так мы избегаем кавычек/переносов/экранирования. `{FILE}` — только имя файла; Claude читает
@@ -123,6 +110,11 @@ src/ScreenHelper/
   своей `ResultWindow` (локальная `window`), а не к общему полю. Проверка `window.IsLoaded`
   перед показом отсекает случай, когда карточку уже закрыли/заменили.
 
+- **Авто-исчезновение (`ResultWindow`):** `DispatcherTimer` на 5 с (`DismissDelay`) запускается
+  ТОЛЬКО в `ShowResult/ShowError` (не во время загрузки, иначе окно закроется до ответа).
+  `MouseEnter` останавливает таймер, `MouseLeave` перезапускает. В `Tick` дополнительно
+  проверяется `IsMouseOver` (страховка). Кнопки закрытия нет — только авто-таймер или `Esc`.
+
 ---
 
 ## Где что менять (частые задачи)
@@ -131,11 +123,10 @@ src/ScreenHelper/
 |---|---|
 | Дефолтный хоткей / промпт / аргументы CLI / таймаут | `Settings.cs` |
 | Формат/логика вызова claude (флаги, стриминг, output-format) | `Claude/ClaudeClient.cs` |
-| Внешний вид карточки ответа, копирование, позиция | `Ui/ResultWindow.xaml(.cs)` |
-| Вид/поведение выделения области, подсказка, бейдж размера | `Ui/RegionSelectWindow.xaml(.cs)` |
+| Внешний вид карточки, копирование, позиция, время авто-исчезновения (`DismissDelay`) | `Ui/ResultWindow.xaml(.cs)` |
 | Пункты меню трея, иконка, балуны | `AppController.cs` (SetupTray, CreateTrayIcon) |
 | Новые P/Invoke / константы | `Native/NativeMethods.cs` |
-| Логика захвата/DPI/мультимонитор | `Capture/ScreenCapture.cs`, `RegionSelectWindow.DipToPixels` |
+| Логика захвата экрана / DPI / мультимонитор | `Capture/ScreenCapture.cs` |
 | Порядок шагов всего сценария | `AppController.RunCaptureFlow` / `QueryClaudeAsync` |
 
 **Добавляете новое видимое окно?** Обязательно: `WindowStyle=None`, `ShowInTaskbar=False`,
@@ -144,13 +135,13 @@ src/ScreenHelper/
 
 ---
 
-## Ограничения (известные, задокументированы в README)
+## Ограничения (известные)
 
 - `WDA_EXCLUDEFROMCAPTURE` — только Win10 2004+; иначе fallback `WDA_MONITOR`.
-- Смешанный DPI на нескольких мониторах: вырез точен (из физического кадра), но визуальная
-  рамка может слегка расходиться с реальными границами рабочего стола.
 - `ResultWindow` позиционируется по `SystemParameters.WorkArea` (рабочая область основного
   монитора, DIP) — правый нижний угол.
+- При изменении дефолтного промпта уже существующий `%APPDATA%\ScreenHelper\config.json`
+  не перезаписывается — правьте файл вручную или удалите его для регенерации.
 
 ---
 

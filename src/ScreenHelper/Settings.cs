@@ -30,8 +30,8 @@ public sealed class Settings
     /// The screenshot lives in the process working directory, so a bare filename is enough.
     /// </summary>
     public string PromptTemplate { get; set; } =
-        "На изображении {FILE} — скриншот области экрана. Прочитай этот файл ({FILE}) " +
-        "и кратко помоги: объясни, что на нём, или ответь на вопрос/реши задачу, которая видна на экране. " +
+        "На изображении {FILE} — скриншот всего экрана. Прочитай этот файл ({FILE}) " +
+        "и кратко помоги: объясни, что на экране, или ответь на вопрос/реши задачу, которая на нём видна. " +
         "Отвечай на русском, по делу, без вводных фраз и без markdown-заголовков.";
 
     /// <summary>Max seconds to wait for the Claude CLI before giving up.</summary>
