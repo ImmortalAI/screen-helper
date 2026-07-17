@@ -39,6 +39,13 @@ public sealed class Settings
     /// <summary>Max seconds to wait for the Claude CLI before giving up.</summary>
     public int TimeoutSeconds { get; set; } = 120;
 
+    /// <summary>
+    /// How long the answer popup stays visible after the response arrives, in seconds.
+    /// The countdown pauses while the mouse is over the card. Set to 0 (or less) to keep
+    /// the popup open until it is dismissed with Esc.
+    /// </summary>
+    public double AutoHideSeconds { get; set; } = 5;
+
     [JsonIgnore]
     public static string ConfigDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScreenHelper");

@@ -11,33 +11,39 @@ namespace ScreenHelper.Ui;
 /// <summary>
 /// The answer popup: a topmost, capture-excluded card that first shows a spinner and
 /// then the Claude response (or an error). It has no close button — once the answer is
-/// shown it auto-dismisses after <see cref="DismissDelay"/>, but the countdown pauses
-/// while the mouse is over the card. Draggable by its header.
+/// shown it auto-dismisses after the configured delay, but the countdown pauses while
+/// the mouse is over the card. A non-positive delay disables auto-dismiss (Esc only).
+/// Draggable by its header.
 /// </summary>
 public partial class ResultWindow : Window
 {
-    private static readonly TimeSpan DismissDelay = TimeSpan.FromSeconds(5);
-
-    private readonly DispatcherTimer _dismissTimer;
+    private readonly DispatcherTimer? _dismissTimer; // null when auto-dismiss is disabled
     private string _resultText = string.Empty;
     private bool _answered; // true once a result/error is shown (countdown may run)
 
-    public ResultWindow()
+    /// <param name="dismissDelay">
+    /// How long to keep the popup after the answer appears. Zero or negative keeps it open
+    /// until dismissed with Esc.
+    /// </param>
+    public ResultWindow(TimeSpan dismissDelay)
     {
         InitializeComponent();
 
-        _dismissTimer = new DispatcherTimer { Interval = DismissDelay };
-        _dismissTimer.Tick += OnDismissTick;
+        if (dismissDelay > TimeSpan.Zero)
+        {
+            _dismissTimer = new DispatcherTimer { Interval = dismissDelay };
+            _dismissTimer.Tick += OnDismissTick;
+        }
 
         SourceInitialized += (_, _) => WindowShield.Apply(this);
         Loaded += OnLoaded;
-        Closed += (_, _) => _dismissTimer.Stop();
+        Closed += (_, _) => _dismissTimer?.Stop();
 
         // Esc still works as an instant dismiss even without a button.
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
         // Pause the auto-dismiss while the pointer is over the popup.
-        MouseEnter += (_, _) => _dismissTimer.Stop();
+        MouseEnter += (_, _) => _dismissTimer?.Stop();
         MouseLeave += (_, _) => { if (_answered) RestartDismissCountdown(); };
 
         Header.MouseLeftButtonDown += (_, e) =>
@@ -91,13 +97,16 @@ public partial class ResultWindow : Window
 
     private void RestartDismissCountdown()
     {
+        if (_dismissTimer == null)
+            return; // auto-dismiss disabled
+
         _dismissTimer.Stop();
         _dismissTimer.Start();
     }
 
     private void OnDismissTick(object? sender, EventArgs e)
     {
-        _dismissTimer.Stop();
+        _dismissTimer?.Stop();
 
         // Safety net: if the pointer slipped back over the card, keep it open.
         if (IsMouseOver)

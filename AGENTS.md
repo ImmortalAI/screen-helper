@@ -48,7 +48,7 @@ src/ScreenHelper/
 
   Ui/
     ResultWindow           Карточка: спиннер загрузки -> ответ/ошибка. Без кнопки закрытия;
-                           авто-исчезает через 5 с, если мышь не наведена.
+                           авто-исчезает через AutoHideSeconds (деф. 5 с), если мышь не наведена.
     Rendering/
       MarkdownFlowRenderer Markdig AST -> WPF FlowDocument (тёмная тема). Точка входа
                            Render(md) / RenderError(msg).
@@ -83,8 +83,9 @@ src/ScreenHelper/
    `window.ShowResult(...)` либо `window.ShowError(...)`. PNG удаляется в `finally`.
    `ShowResult` прогоняет ответ через `MarkdownFlowRenderer.Render` и кладёт `FlowDocument`
    в `ResultView`. Ошибки — всегда простой текст (`RenderError`), не Markdown.
-6. **Авто-исчезновение:** `ShowResult/ShowError` запускают в `ResultWindow` таймер на 5 с;
-   по истечении окно само закрывается. Таймер на паузе, пока мышь над карточкой.
+6. **Авто-исчезновение:** `ShowResult/ShowError` запускают в `ResultWindow` таймер на
+   `AutoHideSeconds` (деф. 5 с); по истечении окно само закрывается. Таймер на паузе, пока
+   мышь над карточкой. `AutoHideSeconds <= 0` — окно висит до `Esc`.
 
 ---
 
@@ -120,10 +121,13 @@ src/ScreenHelper/
   своей `ResultWindow` (локальная `window`), а не к общему полю. Проверка `window.IsLoaded`
   перед показом отсекает случай, когда карточку уже закрыли/заменили.
 
-- **Авто-исчезновение (`ResultWindow`):** `DispatcherTimer` на 5 с (`DismissDelay`) запускается
-  ТОЛЬКО в `ShowResult/ShowError` (не во время загрузки, иначе окно закроется до ответа).
-  `MouseEnter` останавливает таймер, `MouseLeave` перезапускает. В `Tick` дополнительно
-  проверяется `IsMouseOver` (страховка). Кнопки закрытия нет — только авто-таймер или `Esc`.
+- **Авто-исчезновение (`ResultWindow`):** `DispatcherTimer` с задержкой из настроек
+  (`Settings.AutoHideSeconds`, по умолчанию 5 с) передаётся в конструктор `ResultWindow` через
+  `AppController.DismissDelay()`. Таймер запускается ТОЛЬКО в `ShowResult/ShowError` (не во время
+  загрузки, иначе окно закроется до ответа). `MouseEnter` останавливает, `MouseLeave` перезапускает,
+  в `Tick` дополнительно проверяется `IsMouseOver` (страховка). Значение `<= 0` отключает
+  авто-скрытие (`_dismissTimer == null`) — закрыть можно только `Esc`. `DismissDelay()` санитайзит
+  NaN/Infinity и ограничивает максимум (защита от переполнения `TimeSpan`).
 
 ---
 
@@ -171,7 +175,8 @@ src/ScreenHelper/
 |---|---|
 | Дефолтный хоткей / промпт / аргументы CLI / таймаут | `Settings.cs` |
 | Формат/логика вызова claude (флаги, стриминг, output-format) | `Claude/ClaudeClient.cs` |
-| Внешний вид карточки, копирование, позиция, время авто-исчезновения (`DismissDelay`) | `Ui/ResultWindow.xaml(.cs)` |
+| Внешний вид карточки, копирование, позиция | `Ui/ResultWindow.xaml(.cs)` |
+| Время видимости окна ответа (`AutoHideSeconds`) | `Settings.cs` (+ `AppController.DismissDelay`) |
 | Стили Markdown (цвета, отступы, шрифты), поддержка новых элементов | `Ui/Rendering/MarkdownFlowRenderer.cs` |
 | Размер/цвет формул (`InlineMathScale`, `DisplayMathScale`) | `Ui/Rendering/MarkdownFlowRenderer.cs`, `MathRenderer.cs` |
 | Пункты меню трея, иконка, балуны | `AppController.cs` (SetupTray, CreateTrayIcon) |

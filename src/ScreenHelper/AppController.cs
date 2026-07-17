@@ -162,7 +162,7 @@ internal sealed class AppController : IDisposable
     private ResultWindow ShowLoadingWindow()
     {
         CloseResultWindow();
-        var window = new ResultWindow();
+        var window = new ResultWindow(DismissDelay());
         // If the user dismisses it before the answer arrives, forget it so a late
         // response can't touch a closed window.
         window.Closed += (_, _) => { if (ReferenceEquals(_resultWindow, window)) _resultWindow = null; };
@@ -179,6 +179,20 @@ internal sealed class AppController : IDisposable
             window = ShowLoadingWindow();
         }
         window.ShowError(message);
+    }
+
+    /// <summary>
+    /// Auto-hide delay from settings, sanitized: NaN/Infinity fall back to the default,
+    /// non-positive means "never auto-hide", and the value is capped so TimeSpan can't overflow.
+    /// </summary>
+    private TimeSpan DismissDelay()
+    {
+        double seconds = _settings.AutoHideSeconds;
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds))
+            seconds = 5;
+        if (seconds <= 0)
+            return TimeSpan.Zero; // ResultWindow treats this as "no auto-dismiss"
+        return TimeSpan.FromSeconds(Math.Min(seconds, 3600));
     }
 
     private void CloseResultWindow()
