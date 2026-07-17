@@ -256,6 +256,9 @@ internal sealed class AppController : IDisposable
 
     public void Dispose()
     {
+        // Kill any in-flight Claude CLI request first, or exiting the tray leaves it orphaned.
+        _claude.TerminateAll();
+
         _hotKeys.Dispose();
 
         if (_tray != null)

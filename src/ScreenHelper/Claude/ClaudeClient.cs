@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -19,6 +20,11 @@ public sealed record ClaudeResult(bool Success, string Output, string Error, int
 public sealed class ClaudeClient
 {
     private readonly Settings _settings;
+
+    // Live CLI processes, so we can kill them (and their child `claude`) if the app exits
+    // mid-request — otherwise the detached process tree keeps running.
+    private readonly object _lock = new();
+    private readonly HashSet<Process> _running = new();
 
     public ClaudeClient(Settings settings) => _settings = settings;
 
@@ -47,45 +53,82 @@ public sealed class ClaudeClient
 
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-
-        // Feed the prompt through stdin, then close it so Claude knows input is complete.
-        try
-        {
-            await process.StandardInput.WriteAsync(prompt);
-            process.StandardInput.Close();
-        }
-        catch
-        {
-            // If the process died immediately, the wait below reports the real error.
-        }
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(5, _settings.TimeoutSeconds)));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        Register(process);
 
         try
         {
-            await process.WaitForExitAsync(linked.Token);
+            // Feed the prompt through stdin, then close it so Claude knows input is complete.
+            try
+            {
+                await process.StandardInput.WriteAsync(prompt);
+                process.StandardInput.Close();
+            }
+            catch
+            {
+                // If the process died immediately, the wait below reports the real error.
+            }
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(5, _settings.TimeoutSeconds)));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+
+            try
+            {
+                await process.WaitForExitAsync(linked.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                TryKill(process);
+                var reason = timeout.IsCancellationRequested
+                    ? $"Claude CLI не ответил за {_settings.TimeoutSeconds} с."
+                    : "Запрос отменён.";
+                return new ClaudeResult(false, stdout.ToString(), reason, -1);
+            }
+
+            // Ensure the async readers have flushed everything.
+            process.WaitForExit();
+
+            var output = stdout.ToString().Trim();
+            var error = stderr.ToString().Trim();
+            bool ok = process.ExitCode == 0 && output.Length > 0;
+
+            if (!ok && output.Length == 0 && error.Length == 0)
+                error = $"Claude CLI завершился с кодом {process.ExitCode} без вывода.";
+
+            return new ClaudeResult(ok, output, error, process.ExitCode);
         }
-        catch (OperationCanceledException)
+        finally
         {
+            Unregister(process);
+        }
+    }
+
+    /// <summary>
+    /// Kills every in-flight CLI invocation and its child processes. Called synchronously on
+    /// app shutdown so a request that's still running doesn't leave `claude` orphaned.
+    /// </summary>
+    public void TerminateAll()
+    {
+        Process[] snapshot;
+        lock (_lock)
+        {
+            snapshot = new Process[_running.Count];
+            _running.CopyTo(snapshot);
+        }
+
+        foreach (var process in snapshot)
             TryKill(process);
-            var reason = timeout.IsCancellationRequested
-                ? $"Claude CLI не ответил за {_settings.TimeoutSeconds} с."
-                : "Запрос отменён.";
-            return new ClaudeResult(false, stdout.ToString(), reason, -1);
-        }
+    }
 
-        // Ensure the async readers have flushed everything.
-        process.WaitForExit();
+    private void Register(Process process)
+    {
+        lock (_lock)
+            _running.Add(process);
+    }
 
-        var output = stdout.ToString().Trim();
-        var error = stderr.ToString().Trim();
-        bool ok = process.ExitCode == 0 && output.Length > 0;
-
-        if (!ok && output.Length == 0 && error.Length == 0)
-            error = $"Claude CLI завершился с кодом {process.ExitCode} без вывода.";
-
-        return new ClaudeResult(ok, output, error, process.ExitCode);
+    private void Unregister(Process process)
+    {
+        lock (_lock)
+            _running.Remove(process);
     }
 
     private ProcessStartInfo BuildStartInfo(string workingDirectory)
