@@ -109,6 +109,35 @@ dotnet publish src/ScreenHelper/ScreenHelper.csproj -c Release -r win-x64 `
 
 ---
 
+## Сборка через CI (GitHub Actions)
+
+Workflow [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml)
+собирает Windows-версию на раннере `windows-latest` (.NET 8 SDK).
+
+Триггеры:
+
+- **push в `main` и любой pull request** — проверочная сборка. Готовый
+  `ScreenHelper.exe` доступен как artifact на странице запуска во вкладке **Actions**.
+- **push тега `v*`** (например `v1.0.0`) — сборка + автоматический **GitHub Release**
+  с прикреплённым exe и авто-сгенерированными release notes.
+- **Ручной запуск** — кнопка *Run workflow* во вкладке Actions (`workflow_dispatch`).
+
+Публикуется **автономный одиночный .exe** (`--self-contained true`,
+`PublishSingleFile=true`): включает рантайм .NET, поэтому у пользователя ничего
+устанавливать не нужно — достаточно скачать один файл.
+
+### Выпуск релиза
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Тег вида `v1.2.3` задаёт версию сборки (`1.2.3`); у проверочных сборок версия
+`1.0.0-ci.<номер запуска>`. Готовый exe появится в разделе **Releases**.
+
+---
+
 ## Настройка
 
 Файл конфигурации создаётся при первом запуске:
