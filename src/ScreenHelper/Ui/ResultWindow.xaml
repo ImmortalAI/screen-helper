@@ -97,16 +97,16 @@
                                VerticalAlignment="Center" Margin="12,0,0,0" />
                 </StackPanel>
 
-                <!-- Result / error state -->
-                <TextBox x:Name="ResultText"
-                         Visibility="Collapsed"
-                         IsReadOnly="True"
-                         Background="Transparent" BorderThickness="0"
-                         Foreground="#EAF2F8" FontFamily="Segoe UI" FontSize="14"
-                         TextWrapping="Wrap" MaxHeight="460"
-                         VerticalScrollBarVisibility="Auto"
-                         HorizontalScrollBarVisibility="Disabled"
-                         IsTabStop="False" />
+                <!-- Result / error state: Markdown + LaTeX rendered into a FlowDocument. -->
+                <FlowDocumentScrollViewer x:Name="ResultView"
+                                          Visibility="Collapsed"
+                                          Background="Transparent"
+                                          Padding="0" BorderThickness="0"
+                                          MaxHeight="460"
+                                          IsSelectionEnabled="True"
+                                          IsToolBarVisible="False"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled" />
             </Grid>
         </Grid>
     </Border>

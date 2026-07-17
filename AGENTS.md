@@ -8,6 +8,9 @@
 **Windows 10 2004+ / Windows 11** (нужен `WDA_EXCLUDEFROMCAPTURE`). Собирается и
 запускается только под Windows — на macOS/Linux не компилируется (WPF Windows-only).
 
+Зависимости (обе — чистый WPF, без дочерних HWND): **Markdig** (парсер Markdown, только AST)
+и **WpfMath** (рендер LaTeX; тянет за собой `XamlMath.Shared` транзитивно).
+
 ---
 
 ## Три требования, вокруг которых построено всё
@@ -44,8 +47,13 @@ src/ScreenHelper/
     ClaudeClient.cs        Запуск `claude -p`, промпт через stdin, чтение stdout, таймаут.
 
   Ui/
-    ResultWindow           Карточка: спиннер загрузки -> текст ответа/ошибки. Без кнопки
-                           закрытия; авто-исчезает через 5 с, если мышь не наведена.
+    ResultWindow           Карточка: спиннер загрузки -> ответ/ошибка. Без кнопки закрытия;
+                           авто-исчезает через 5 с, если мышь не наведена.
+    Rendering/
+      MarkdownFlowRenderer Markdig AST -> WPF FlowDocument (тёмная тема). Точка входа
+                           Render(md) / RenderError(msg).
+      MathRenderer         LaTeX -> Geometry -> DrawingImage, залитый нашей кистью.
+      LatexDelimiters      \(..\) / \[..\] -> $..$ / $$..$$ перед парсингом.
 ```
 
 ★ = главный файл. Почти любая правка логики начинается с `AppController.cs`.
@@ -73,6 +81,8 @@ src/ScreenHelper/
    читается из stdout. Рабочая папка процесса = каталог со скриншотом.
 5. **Показ результата:** если `window.IsLoaded` (карточку не закрыли/не заменили) —
    `window.ShowResult(...)` либо `window.ShowError(...)`. PNG удаляется в `finally`.
+   `ShowResult` прогоняет ответ через `MarkdownFlowRenderer.Render` и кладёт `FlowDocument`
+   в `ResultView`. Ошибки — всегда простой текст (`RenderError`), не Markdown.
 6. **Авто-исчезновение:** `ShowResult/ShowError` запускают в `ResultWindow` таймер на 5 с;
    по истечении окно само закрывается. Таймер на паузе, пока мышь над карточкой.
 
@@ -117,6 +127,44 @@ src/ScreenHelper/
 
 ---
 
+## Рендер Markdown / LaTeX (инварианты)
+
+- **Только чистый WPF. Не тащить сюда WebView2 / CefSharp / любой `HwndHost`.** Две причины:
+  (1) `AllowsTransparency="True"` (наша скруглённая карточка) несовместим с HwndHost-контентом
+  из-за WPF airspace; (2) `WDA_EXCLUDEFROMCAPTURE` ставится на наш HWND, а браузерный контрол
+  рендерит в отдельном процессе — гарантия невидимости на записи становится негарантией.
+  Markdig+WpfMath рисуют средствами самого WPF, поэтому исключение из захвата продолжает работать.
+
+- **Формулы через `RenderToGeometry`, а не через `FormulaControl`.** `Geometry` не несёт цвета,
+  поэтому мы заливаем её нашей кистью (`GeometryDrawing(foreground, null, geometry)`) и получаем
+  светлые формулы на тёмной карточке. Готовый `FormulaControl` так покрасить нельзя.
+
+- **Порядок веток в `ConvertBlock` значим.** `MathBlock : FencedCodeBlock : CodeBlock`, поэтому
+  `MathBlock` обязан идти ДО `CodeBlock` — иначе формулы отрендерятся как блок кода.
+  Аналогично в `AddInline`: `MdContainerInline` идёт ПОСЛЕДНИМ, т.к. `EmphasisInline` и
+  `LinkInline` тоже наследуют `ContainerInline`.
+
+- **Алиасы обязательны.** WPF и Markdig оба определяют `Block`, `Inline`, `Table`, `TableRow`,
+  `TableCell`. В `MarkdownFlowRenderer` типы Markdig импортируются через `using MdBlock = ...`
+  и т.п., а `System.Windows.Documents` — обычным using. Не «упрощать» это.
+
+- **Всё падает мягко.** `MathRenderer.TryRender` возвращает `null` на любой ошибке парсинга
+  (LLM регулярно выдаёт неподдерживаемый LaTeX) → вызывающий показывает исходник формулы.
+  `MarkdownFlowRenderer.Render` при исключении отдаёт ответ простым текстом. Ответ пользователя
+  не должен теряться никогда.
+
+- **Копирование отдаёт исходный Markdown**, а не отрендеренный текст (`_resultText` в
+  `ResultWindow`) — так его удобнее вставлять в другое место.
+
+- **`FlowDocument.TextAlignment = Left`** задаётся явно: дефолт WPF — `Justify`, и текст выглядит
+  рвано. `PagePadding = 0`, иначе появляются лишние поля.
+
+- **Промпт просит `$...$` / `$$...$$`** (Markdig понимает только их). `LatexDelimiters` дополнительно
+  конвертирует `\(..\)` / `\[..\]`, пропуская содержимое ``` -фенсов и не трогая `\\[2pt]`
+  (негативный lookbehind) — это перевод строки в LaTeX, а не начало формулы.
+
+---
+
 ## Где что менять (частые задачи)
 
 | Задача | Файл(ы) |
@@ -124,6 +172,8 @@ src/ScreenHelper/
 | Дефолтный хоткей / промпт / аргументы CLI / таймаут | `Settings.cs` |
 | Формат/логика вызова claude (флаги, стриминг, output-format) | `Claude/ClaudeClient.cs` |
 | Внешний вид карточки, копирование, позиция, время авто-исчезновения (`DismissDelay`) | `Ui/ResultWindow.xaml(.cs)` |
+| Стили Markdown (цвета, отступы, шрифты), поддержка новых элементов | `Ui/Rendering/MarkdownFlowRenderer.cs` |
+| Размер/цвет формул (`InlineMathScale`, `DisplayMathScale`) | `Ui/Rendering/MarkdownFlowRenderer.cs`, `MathRenderer.cs` |
 | Пункты меню трея, иконка, балуны | `AppController.cs` (SetupTray, CreateTrayIcon) |
 | Новые P/Invoke / константы | `Native/NativeMethods.cs` |
 | Логика захвата экрана / DPI / мультимонитор | `Capture/ScreenCapture.cs` |

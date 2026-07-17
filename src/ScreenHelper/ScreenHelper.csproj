@@ -12,7 +12,14 @@
     <RootNamespace>ScreenHelper</RootNamespace>
     <Version>1.0.0</Version>
     <Product>Screen Helper</Product>
-    <Description>Global-hotkey screen-region assistant that queries the Claude CLI and shows the answer in a capture-excluded overlay.</Description>
+    <Description>Global-hotkey screen assistant that queries the Claude CLI and shows the answer in a capture-excluded overlay.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Markdown parsing (AST only; we render to a WPF FlowDocument ourselves). -->
+    <PackageReference Include="Markdig" Version="1.3.2" />
+    <!-- LaTeX math rendering, pure WPF (no child HWND -> capture exclusion keeps working). -->
+    <PackageReference Include="WpfMath" Version="2.1.0" />
+  </ItemGroup>
 
 </Project>

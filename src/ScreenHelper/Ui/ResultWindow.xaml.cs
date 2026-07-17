@@ -1,9 +1,10 @@
 using System;
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using ScreenHelper.Native;
+using ScreenHelper.Ui.Rendering;
 
 namespace ScreenHelper.Ui;
 
@@ -54,26 +55,26 @@ public partial class ResultWindow : Window
         Top = work.Bottom - ActualHeight - 8;
     }
 
-    /// <summary>Replaces the spinner with the answer, enables copy, and starts auto-dismiss.</summary>
+    /// <summary>Replaces the spinner with the rendered answer and starts auto-dismiss.</summary>
     public void ShowResult(string text)
     {
+        // Keep the raw Markdown for Copy — that's what a user pasting elsewhere wants.
         _resultText = text;
-        LoadingPanel.Visibility = Visibility.Collapsed;
-        ResultText.Text = text;
-        ResultText.Foreground = new SolidColorBrush(Color.FromRgb(0xEA, 0xF2, 0xF8));
-        ResultText.Visibility = Visibility.Visible;
-        CopyButton.Visibility = Visibility.Visible;
-        OnAnswerShown();
+        ShowDocument(MarkdownFlowRenderer.Render(text));
     }
 
     /// <summary>Replaces the spinner with an error message and starts auto-dismiss.</summary>
     public void ShowError(string message)
     {
         _resultText = message;
+        ShowDocument(MarkdownFlowRenderer.RenderError(message));
+    }
+
+    private void ShowDocument(FlowDocument document)
+    {
         LoadingPanel.Visibility = Visibility.Collapsed;
-        ResultText.Text = message;
-        ResultText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9E, 0x9E));
-        ResultText.Visibility = Visibility.Visible;
+        ResultView.Document = document;
+        ResultView.Visibility = Visibility.Visible;
         CopyButton.Visibility = Visibility.Visible;
         OnAnswerShown();
     }
