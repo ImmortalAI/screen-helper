@@ -98,15 +98,15 @@
                 </StackPanel>
 
                 <!-- Result / error state -->
-                <TextBox x:Name="ResultText"
-                         Visibility="Collapsed"
-                         IsReadOnly="True"
-                         Background="Transparent" BorderThickness="0"
-                         Foreground="#EAF2F8" FontFamily="Segoe UI" FontSize="14"
-                         TextWrapping="Wrap" MaxHeight="460"
-                         VerticalScrollBarVisibility="Auto"
-                         HorizontalScrollBarVisibility="Disabled"
-                         IsTabStop="False" />
+                <RichTextBox x:Name="ResultView"
+                             Visibility="Collapsed"
+                             IsReadOnly="True" IsDocumentEnabled="True"
+                             ContextMenu="{x:Null}"
+                             Background="Transparent" Padding="0" BorderThickness="0"
+                             MaxHeight="460"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Disabled"
+                             IsTabStop="False" />
             </Grid>
         </Grid>
     </Border>

@@ -50,8 +50,9 @@ src/ScreenHelper/
     CliWorker.cs             Служебный запуск CLI после привязки к Windows Job Object.
 
   Ui/
-    ResultWindow           Карточка: спиннер загрузки -> текст ответа/ошибки. Без кнопки
-                           закрытия; авто-исчезает через 5 с, если мышь не наведена.
+    ResultWindow           Карточка со спиннером; ответ рендерится из Markdown,
+                           ошибка остаётся текстом; `AutoHideSeconds` задаёт таймер.
+    Rendering/             Markdown AST → WPF FlowDocument, формулы → WPF DrawingImage.
 ```
 
 ★ = главный файл. Почти любая правка логики начинается с `AppController.cs`.
@@ -79,8 +80,8 @@ src/ScreenHelper/
    Рабочая папка процесса = каталог со скриншотом.
 5. **Показ результата:** если `window.IsLoaded` (карточку не закрыли/не заменили) —
    `window.ShowResult(...)` либо `window.ShowError(...)`. PNG удаляется в `finally`.
-6. **Авто-исчезновение:** `ShowResult/ShowError` запускают в `ResultWindow` таймер на 5 с;
-   по истечении окно само закрывается. Таймер на паузе, пока мышь над карточкой.
+6. **Авто-исчезновение:** `ShowResult/ShowError` запускают таймер `AutoHideSeconds`
+   (5 с по умолчанию, 0 отключает). Таймер на паузе, пока мышь над карточкой.
 
 ---
 
@@ -92,6 +93,10 @@ src/ScreenHelper/
 - **`WindowShield.Apply(this)` вызывается в `SourceInitialized`**, не раньше — до этого
   момента HWND ещё не существует и `SetWindowDisplayAffinity` не на что ставить. Любое новое
   видимое окно ДОЛЖНО вызывать `WindowShield.Apply`, иначе оно будет видно на записи.
+
+- **Ответ рендерится нативным WPF, без HTML/XAML от модели и дочерних HWND.**
+  Внешние картинки не загружаются; кликабельны только HTTP(S)-ссылки. Кнопка
+  копирует исходный Markdown, а диагностика CLI всегда отображается простым текстом.
 
 - **Промпт идёт через stdin, не как аргумент.** `{FILE}` — только имя файла:
   Claude читает его Read-tool'ом, Codex получает через `--image`, OMP — через
@@ -116,10 +121,9 @@ src/ScreenHelper/
   своей `ResultWindow` (локальная `window`), а не к общему полю. Проверка `window.IsLoaded`
   перед показом отсекает случай, когда карточку уже закрыли/заменили.
 
-- **Авто-исчезновение (`ResultWindow`):** `DispatcherTimer` на 5 с (`DismissDelay`) запускается
-  ТОЛЬКО в `ShowResult/ShowError` (не во время загрузки, иначе окно закроется до ответа).
-  `MouseEnter` останавливает таймер, `MouseLeave` перезапускает. В `Tick` дополнительно
-  проверяется `IsMouseOver` (страховка). Кнопки закрытия нет — только авто-таймер или `Esc`.
+- **Авто-исчезновение (`ResultWindow`):** `DispatcherTimer` запускается только после
+  результата или ошибки. `MouseEnter` останавливает таймер, `MouseLeave` перезапускает.
+  В `Tick` дополнительно проверяется `IsMouseOver`. `Esc` закрывает карточку сразу.
 
 ---
 
@@ -129,7 +133,7 @@ src/ScreenHelper/
 |---|---|
 | Дефолтный хоткей / промпт / аргументы CLI / таймаут | `Settings.cs` |
 | Выбор и запуск провайдеров, флаги CLI | `Providers/` |
-| Внешний вид карточки, копирование, позиция, время авто-исчезновения (`DismissDelay`) | `Ui/ResultWindow.xaml(.cs)` |
+| Внешний вид карточки, форматирование, копирование и таймер | `Ui/ResultWindow.xaml(.cs)`, `Ui/Rendering/` |
 | Пункты меню трея, иконка, балуны | `AppController.cs` (SetupTray, CreateTrayIcon) |
 | Новые P/Invoke / константы | `Native/NativeMethods.cs` |
 | Логика захвата экрана / DPI / мультимонитор | `Capture/ScreenCapture.cs` |

@@ -150,7 +150,7 @@ internal sealed class AppController : IDisposable
     private ResultWindow ShowLoadingWindow()
     {
         CloseResultWindow();
-        var window = new ResultWindow(_provider.Name);
+        var window = new ResultWindow(_provider.Name, _settings.ResultDismissDelay);
         // If the user dismisses it before the answer arrives, forget it so a late
         // response can't touch a closed window.
         window.Closed += (_, _) => { if (ReferenceEquals(_resultWindow, window)) _resultWindow = null; };

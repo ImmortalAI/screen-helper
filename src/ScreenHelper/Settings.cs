@@ -52,10 +52,25 @@ public sealed class Settings
     public string PromptTemplate { get; set; } =
         "На изображении {FILE} — скриншот всего экрана. Прочитай этот файл ({FILE}) " +
         "и кратко помоги: объясни, что на экране, или ответь на вопрос/реши задачу, которая на нём видна. " +
-        "Отвечай на русском, по делу, без вводных фраз и без markdown-заголовков.";
+        "Отвечай на русском, по делу, без вводных фраз. " +
+        "Оформляй ответ в Markdown: списки, **жирный**, `код`, таблицы. Заголовки не используй. " +
+        "Математику пиши в LaTeX: $...$ внутри строки и $$...$$ для отдельных формул.";
 
     /// <summary>Max seconds to wait for the CLI before giving up.</summary>
     public int TimeoutSeconds { get; set; } = 120;
+
+    /// <summary>Seconds before the answer auto-hides; zero or less disables the timer.</summary>
+    public double AutoHideSeconds { get; set; } = 5;
+
+    [JsonIgnore]
+    internal TimeSpan ResultDismissDelay
+    {
+        get
+        {
+            double seconds = double.IsFinite(AutoHideSeconds) ? AutoHideSeconds : 5;
+            return seconds <= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Clamp(seconds, 0.001, 3600));
+        }
+    }
 
     [JsonIgnore]
     public static string ConfigDirectory =>
