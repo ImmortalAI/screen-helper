@@ -16,6 +16,9 @@ public sealed class Settings
     /// <summary>Global hotkey, e.g. "Ctrl+Shift+Space". Modifiers: Ctrl, Shift, Alt, Win.</summary>
     public string Hotkey { get; set; } = "Ctrl+Shift+Space";
 
+    /// <summary>Screenshot provider: "claude" (default) or "codex".</summary>
+    public string Provider { get; set; } = "claude";
+
     /// <summary>Executable to launch. Usually just "claude" (resolved via PATH).</summary>
     public string ClaudeExecutable { get; set; } = "claude";
 
@@ -25,8 +28,11 @@ public sealed class Settings
     /// </summary>
     public List<string> ClaudeExtraArgs { get; set; } = new() { "--allowed-tools", "Read" };
 
+    /// <summary>Native Codex executable, usually "codex" (resolved via PATH).</summary>
+    public string CodexExecutable { get; set; } = "codex";
+
     /// <summary>
-    /// Prompt sent to Claude. <c>{FILE}</c> is replaced with the screenshot filename.
+    /// Prompt sent to the selected CLI. <c>{FILE}</c> is replaced with the screenshot filename.
     /// The screenshot lives in the process working directory, so a bare filename is enough.
     /// </summary>
     public string PromptTemplate { get; set; } =
@@ -34,7 +40,7 @@ public sealed class Settings
         "и кратко помоги: объясни, что на экране, или ответь на вопрос/реши задачу, которая на нём видна. " +
         "Отвечай на русском, по делу, без вводных фраз и без markdown-заголовков.";
 
-    /// <summary>Max seconds to wait for the Claude CLI before giving up.</summary>
+    /// <summary>Max seconds to wait for the CLI before giving up.</summary>
     public int TimeoutSeconds { get; set; } = 120;
 
     [JsonIgnore]
@@ -54,17 +60,13 @@ public sealed class Settings
     {
         try
         {
-            if (File.Exists(ConfigPath))
-            {
-                var json = File.ReadAllText(ConfigPath);
-                var loaded = JsonSerializer.Deserialize<Settings>(json, JsonOptions);
-                if (loaded != null)
-                    return loaded;
-            }
+            var json = File.ReadAllText(ConfigPath);
+            return JsonSerializer.Deserialize<Settings>(json, JsonOptions)
+                ?? throw new JsonException($"Ожидался объект настроек в '{ConfigPath}'.");
         }
-        catch
+        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Fall back to defaults on any parse/IO error.
+            // First launch: no saved provider choice.
         }
 
         var defaults = new Settings();
