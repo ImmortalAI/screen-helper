@@ -67,6 +67,32 @@ jobs:
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
             "-p:Version=$env:VERSION" -o publish
 
+      - name: Include bundled runtime license notices
+        shell: pwsh
+        run: |
+          $assets = Get-Content -Raw (Join-Path (Split-Path $env:PROJECT) 'obj/project.assets.json') |
+            ConvertFrom-Json -AsHashtable
+          $downloads = $assets.project.frameworks.Values | ForEach-Object { $_.downloadDependencies }
+          $licenseFiles = [ordered]@{
+            'Microsoft.NETCore.App.Runtime.win-x64' = @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')
+            'Microsoft.WindowsDesktop.App.Runtime.win-x64' = @('LICENSE')
+          }
+          $notice = 'publish/THIRD-PARTY-NOTICES.txt'
+          foreach ($id in $licenseFiles.Keys) {
+            $pack = $downloads | Where-Object name -eq $id | Select-Object -First 1
+            if (!$pack) { throw "Runtime pack $id was not resolved." }
+            $match = [regex]::Match($pack.version, '^\[([^,\s]+),\s*\1\]$')
+            if (!$match.Success) { throw "Expected an exact version for runtime pack $id." }
+            $version = $match.Groups[1].Value
+            $relative = Join-Path ($id.ToLowerInvariant()) $version
+            $folder = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ $relative } |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+            if (!$folder) { throw "Runtime pack $id $version was not restored." }
+            foreach ($file in $licenseFiles[$id]) {
+              $text = Get-Content -Raw -LiteralPath (Join-Path $folder $file)
+              Add-Content -LiteralPath $notice -Encoding utf8 -Value "`n$id $version -- $file`n`n$text"
+            }
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v6
         with:

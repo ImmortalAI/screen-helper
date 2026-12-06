@@ -14,8 +14,24 @@ internal static class LatexDelimiters
         // Escape processing normally consumes a backslash before punctuation. Code and
         // link destinations are still parsed by Markdig in their own contexts.
         pipeline.InlineParsers.Insert(0, new BracketInlineParser());
-        pipeline.BlockParsers.Insert(0, new BracketBlockParser());
+        pipeline.BlockParsers.Insert(0, new DisplayBlockParser());
         return pipeline;
+    }
+
+    private static int FindClosing(ReadOnlySpan<char> text, char closing)
+    {
+        for (int i = 2; i + 1 < text.Length && text[i] is not ('\r' or '\n'); i++)
+        {
+            if (text[i] == '\\')
+            {
+                if (closing != '$' && text[i + 1] == closing)
+                    return i;
+                i++; // An escaped backslash cannot also start a closing delimiter.
+            }
+            else if (closing == '$' && text[i] == '$' && text[i + 1] == '$')
+                return i;
+        }
+        return -1;
     }
 
     private sealed class BracketInlineParser : InlineParser
@@ -28,58 +44,67 @@ internal static class LatexDelimiters
             if (opening is not ('(' or '['))
                 return false;
 
-            char closing = opening == '(' ? ')' : ']';
-            var text = slice.AsSpan();
-            for (int i = 2; i + 1 < text.Length && text[i] is not ('\r' or '\n'); i++)
+            int end = FindClosing(slice.AsSpan(), opening == '(' ? ')' : ']');
+            if (end <= 2)
+                return false;
+
+            int start = slice.Start;
+            processor.Inline = new MathInline
             {
-                if (text[i] != '\\')
-                    continue;
-                if (text[i + 1] == closing && i > 2)
-                {
-                    int start = slice.Start;
-                    processor.Inline = new MathInline
-                    {
-                        Content = new StringSlice(slice.Text, start + 2, start + i - 1),
-                        Delimiter = opening,
-                        DelimiterCount = opening == '[' ? 2 : 1,
-                        Span = new SourceSpan(processor.GetSourcePosition(start, out int line, out int column),
-                            processor.GetSourcePosition(start + i + 1)),
-                        Line = line,
-                        Column = column,
-                    };
-                    slice.Start += i + 2;
-                    return true;
-                }
-                i++; // An escaped backslash cannot also start a closing delimiter.
-            }
-            return false;
+                Content = new StringSlice(slice.Text, start + 2, start + end - 1),
+                Delimiter = opening,
+                DelimiterCount = opening == '[' ? 2 : 1,
+                Span = new SourceSpan(processor.GetSourcePosition(start, out int line, out int column),
+                    processor.GetSourcePosition(start + end + 1)),
+                Line = line,
+                Column = column,
+            };
+            slice.Start += end + 2;
+            return true;
         }
     }
 
-    private sealed class BracketBlockParser : BlockParser
+    private sealed class DisplayBlockParser : BlockParser
     {
-        public BracketBlockParser() => OpeningCharacters = ['\\'];
+        public DisplayBlockParser() => OpeningCharacters = ['\\', '$'];
 
         public override BlockState TryOpen(BlockProcessor processor)
         {
-            var line = processor.Line;
-            if (processor.IsCodeIndent || !line.AsSpan().TrimEnd().SequenceEqual(@"\[") ||
-                !HasClosingLine(line.Text.AsSpan(line.End + 1)))
+            if (processor.IsCodeIndent)
                 return BlockState.None;
 
-            processor.NewBlocks.Push(new MathBlock(this)
+            var line = processor.Line;
+            var text = line.AsSpan().TrimEnd();
+            bool brackets = text.StartsWith(@"\[", StringComparison.Ordinal);
+            if (!brackets && !text.StartsWith("$$", StringComparison.Ordinal))
+                return BlockState.None;
+
+            int end = FindClosing(text, brackets ? ']' : '$');
+            bool completeLine = end > 2 && end == text.Length - 2 && !text[2..end].Trim().IsEmpty;
+            if (!completeLine && !(brackets && text.Length == 2 && HasClosingLine(processor)))
+                return BlockState.None; // Markdig owns multiline dollar fences.
+
+            var math = new MathBlock(this)
             {
                 Column = processor.Column,
                 Span = new SourceSpan(processor.Start, line.End),
-                FencedChar = '[',
+                FencedChar = brackets ? '[' : '$',
                 OpeningFencedCharCount = 2,
-            });
-            return BlockState.ContinueDiscard;
+            };
+            processor.NewBlocks.Push(math);
+            if (!completeLine)
+                return BlockState.ContinueDiscard;
+
+            var body = new StringSlice(line.Text, line.Start + 2, line.Start + end - 1);
+            math.AppendLine(ref body, processor.Column + 2, processor.LineIndex,
+                processor.CurrentLineStartPosition, processor.TrackTrivia);
+            math.ClosingFencedCharCount = 2;
+            return BlockState.BreakDiscard;
         }
 
         public override BlockState TryContinue(BlockProcessor processor, Block block)
         {
-            if (!processor.Line.AsSpan().Trim().SequenceEqual(@"\]"))
+            if (!IsClosingLine(processor.Line.AsSpan()))
                 return BlockState.Continue;
 
             var math = (MathBlock)block;
@@ -88,17 +113,53 @@ internal static class LatexDelimiters
             return BlockState.BreakDiscard;
         }
 
-        private static bool HasClosingLine(ReadOnlySpan<char> remaining)
+        private static bool IsClosingLine(ReadOnlySpan<char> line) => line.Trim().SequenceEqual(@"\]");
+
+        private static bool HasClosingLine(BlockProcessor processor)
         {
-            foreach (var line in remaining.EnumerateLines())
+            int quoteDepth = 0;
+            bool inList = false;
+            for (Block? parent = processor.GetCurrentContainerOpened(); parent != null; parent = parent.Parent)
             {
-                var content = line.Trim();
-                // The processor will enforce the actual container boundaries.
-                while (!content.IsEmpty && content[0] == '>')
-                    content = content[1..].TrimStart();
-                if (content.SequenceEqual(@"\]"))
+                if (parent is QuoteBlock)
+                    quoteDepth++;
+                inList |= parent is ListItemBlock;
+            }
+
+            // Look ahead through the opener's container prefixes only. In particular a
+            // quoted \] cannot pair with an opener in ordinary prose.
+            int listColumn = inList ? processor.ColumnBeforeIndent : 0;
+            var source = processor.Line.Text.AsSpan(processor.Line.End + 1);
+            if (source.StartsWith("\r\n", StringComparison.Ordinal))
+                source = source[2..];
+            else if (!source.IsEmpty && source[0] is '\r' or '\n')
+                source = source[1..];
+            foreach (var line in source.EnumerateLines())
+            {
+                int offset = 0, column = 0, quotes = 0;
+                while (offset < line.Length)
+                {
+                    char c = line[offset];
+                    if (c == ' ')
+                        column++;
+                    else if (c == '\t')
+                        column += 4 - column % 4;
+                    else if (c == '>' && quotes < quoteDepth)
+                    {
+                        quotes++;
+                        column++;
+                    }
+                    else
+                        break;
+                    offset++;
+                }
+
+                var content = line[offset..];
+                if (quotes < quoteDepth || column < listColumn && !content.IsEmpty)
+                    return false;
+                if (IsClosingLine(content))
                     return true;
-                if (content.SequenceEqual(@"\["))
+                if (content.TrimEnd().SequenceEqual(@"\["))
                     return false;
             }
             return false;

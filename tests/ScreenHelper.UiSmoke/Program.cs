@@ -74,6 +74,16 @@ internal static class Program
             Require(!ApplicationCommands.Print.CanExecute(null, view), "A HUD command would open a separate print dialog.");
             SavePreview((FrameworkElement)window.Content, args[0]);
 
+            window.ShowResult("До формулы.\n$$x+y$$\nМежду формулами.\n\\[a+b\\]\nПосле формулы.");
+            Require(view.Document.Blocks.OfType<BlockUIContainer>().Count() == 2 &&
+                ReadText(view.Document).Contains("После формулы."),
+                "Standalone display pairs must keep their own blocks even without blank lines.");
+
+            window.ShowResult("\\[\n> \\]\n\n## Заголовок сохранён");
+            Require(view.Document.Blocks.OfType<Paragraph>().Any(p => p.FontWeight == FontWeights.SemiBold &&
+                new TextRange(p.ContentStart, p.ContentEnd).Text.Contains("Заголовок сохранён")),
+                "An unmatched opener must not consume later headings or use a closer in another container.");
+
             var longFormula = new string('x', 600);
             var deepFormula = new string('{', 40) + "x" + new string('}', 40);
             window.ShowResult($"$$\\notASupportedCommand{{x}}$$\n\n$$\n{longFormula}\n$$\n\n${deepFormula}$\n\nОбычный текст \\[ без закрытия.");
