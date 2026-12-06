@@ -16,7 +16,7 @@ public sealed class Settings
     /// <summary>Global hotkey, e.g. "Ctrl+Shift+Space". Modifiers: Ctrl, Shift, Alt, Win.</summary>
     public string Hotkey { get; set; } = "Ctrl+Shift+Space";
 
-    /// <summary>Screenshot provider: "claude" (default) or "codex".</summary>
+    /// <summary>Screenshot provider: "claude" (default), "codex", or "omp".</summary>
     public string Provider { get; set; } = "claude";
 
     /// <summary>Executable to launch. Usually just "claude" (resolved via PATH).</summary>
@@ -30,6 +30,12 @@ public sealed class Settings
 
     /// <summary>Native Codex executable, usually "codex" (resolved via PATH).</summary>
     public string CodexExecutable { get; set; } = "codex";
+
+    /// <summary>Native Oh My Pi executable, usually "omp" (resolved via PATH).</summary>
+    public string OmpExecutable { get; set; } = "omp";
+
+    /// <summary>OMP vision model as provider/id; null lets OMP choose the initial model.</summary>
+    public string? OmpModel { get; set; }
 
     /// <summary>
     /// Prompt sent to the selected CLI. <c>{FILE}</c> is replaced with the screenshot filename.

@@ -27,11 +27,21 @@ internal static class CliProcess
         StandardErrorEncoding = Utf8,
     };
 
+    public static int EffectiveTimeout(int timeoutSeconds) => Math.Max(5, timeoutSeconds);
+
+    public static string TimeoutMessage(string providerName, int seconds) =>
+        $"{providerName} CLI не ответил за {seconds} с.";
+
     public static async Task<ProviderResult> RunAsync(
-        ProcessStartInfo startInfo, string providerName, string prompt, int timeoutSeconds)
+        ProcessStartInfo startInfo, string providerName, string prompt, int timeoutSeconds,
+        CancellationToken deadline = default)
     {
-        int seconds = Math.Max(5, timeoutSeconds);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        int seconds = EffectiveTimeout(timeoutSeconds);
+        using var timeout = deadline.CanBeCanceled ? null : new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        var token = timeout?.Token ?? deadline;
+        if (token.IsCancellationRequested)
+            return new(false, TimeoutMessage(providerName, seconds));
+
         using var job = OperatingSystem.IsWindows() ? new ProcessJob() : null;
         if (job != null)
             CliWorker.Wrap(startInfo);
@@ -61,17 +71,17 @@ internal static class CliProcess
 
         try
         {
-            var stdout = stdoutReader.ReadToEndAsync(timeout.Token);
-            var stderr = stderrReader.ReadToEndAsync(timeout.Token);
-            var stdin = SendPromptAsync(process.StandardInput, prompt, job != null, timeout.Token);
+            var stdout = stdoutReader.ReadToEndAsync(token);
+            var stderr = stderrReader.ReadToEndAsync(token);
+            var stdin = SendPromptAsync(process.StandardInput, prompt, job != null, token);
             // Bound the wait even if a redirected pipe cannot cancel its pending I/O yet.
-            await Task.WhenAll(stdout, stderr, stdin, process.WaitForExitAsync(timeout.Token))
-                .WaitAsync(timeout.Token).ConfigureAwait(false);
+            await Task.WhenAll(stdout, stderr, stdin, process.WaitForExitAsync(token))
+                .WaitAsync(token).ConfigureAwait(false);
 
             var output = stdout.Result.Trim();
             int exitCode = process.ExitCode;
             if (exitCode == 0 && output.Length != 0)
-                return new(true, output);
+                return new(true, output, stderr.Result);
 
             var summary = exitCode == 0
                 ? $"Пустой ответ от {providerName}."
@@ -81,9 +91,9 @@ internal static class CliProcess
                 detail = output;
             return new(false, detail.Length == 0 ? summary : $"{summary}\n\n{detail}");
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            var message = $"{providerName} CLI не ответил за {seconds} с.";
+            var message = TimeoutMessage(providerName, seconds);
             try
             {
                 if (job != null)
