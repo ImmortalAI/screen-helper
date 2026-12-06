@@ -22,6 +22,8 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
           enabled: false
         """;
 
+    private readonly CliProxy _proxy = new(settings.OmpProxy, omp: true);
+
     public string Name => "OMP";
 
     public async Task<ProviderResult> AskAsync(string screenshotPath, string prompt)
@@ -75,7 +77,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
             var state = await RunAsync(probe, ModelRequests, token).ConfigureAwait(false);
             if (!state.Success)
                 return state;
-            var selection = ReadModel(state, out string? thinkingLevel);
+            var selection = ReadModel(state, probe, out string? thinkingLevel);
             if (!selection.Success)
                 return selection;
 
@@ -104,7 +106,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
     private async Task<ProviderResult> ReadSettingAsync(string key, string workingDirectory,
         CancellationToken token, Func<JsonElement, ProviderResult?> parse)
     {
-        var info = CliProcess.CreateStartInfo(settings.OmpExecutable, workingDirectory);
+        var info = _proxy.CreateStartInfo(settings.OmpExecutable, workingDirectory);
         info.ArgumentList.Add("config");
         info.ArgumentList.Add("get");
         info.ArgumentList.Add(key);
@@ -127,7 +129,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
 
     private ProcessStartInfo HeadlessStartInfo(string workingDirectory, string configPath)
     {
-        var info = CliProcess.CreateStartInfo(settings.OmpExecutable, workingDirectory);
+        var info = _proxy.CreateStartInfo(settings.OmpExecutable, workingDirectory);
         info.ArgumentList.Add("--no-tools");
         info.ArgumentList.Add("--no-session");
         info.ArgumentList.Add("--no-prewalk");
@@ -137,7 +139,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
     }
 
     private Task<ProviderResult> RunAsync(ProcessStartInfo info, string prompt, CancellationToken token) =>
-        CliProcess.RunAsync(info, Name, prompt, settings.TimeoutSeconds, token);
+        CliProcess.RunAsync(info, Name, prompt, settings.TimeoutSeconds, token, _proxy);
 
     private static void AddModel(ProcessStartInfo info, string selector)
     {
@@ -145,7 +147,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
         info.ArgumentList.Add(selector);
     }
 
-    private static ProviderResult ReadModel(ProviderResult state, out string? thinkingLevel)
+    private ProviderResult ReadModel(ProviderResult state, ProcessStartInfo info, out string? thinkingLevel)
     {
         thinkingLevel = null;
         try
@@ -155,7 +157,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
                 return MetadataError("OMP не вернул сведения о выбранной модели.", state);
             var frame = modelResponse.RootElement;
             if (Property(frame, "success").ValueKind != JsonValueKind.True)
-                return MetadataError(Text(frame, "error") ?? "OMP не смог определить модель.", state);
+                return MetadataError(RpcError(frame, info) ?? "OMP не смог определить модель.", state);
 
             var data = Property(frame, "data");
             var model = Property(data, "model");
@@ -167,7 +169,7 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
             var upstream = UpstreamPin(model);
             string selector = upstream == null ? $"{provider}/{id}" : $"{provider}/{id}@{upstream}";
             if (!SendsImages(model))
-                return MetadataError($"Модель OMP '{selector}' или её маршрут не принимает изображения. Укажите другую модель в OmpModel.", state);
+                return MetadataError($"Модель OMP '{_proxy.Redact(selector, info)}' или её маршрут не принимает изображения. Укажите другую модель в OmpModel.", state);
 
             // An exact --model may resolve even without credentials. RPC lists only
             // available models, respecting authorization and enabledModels.
@@ -175,9 +177,9 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
             var available = availableResponse?.RootElement ?? default;
             var models = Property(Property(available, "data"), "models");
             if (Property(available, "success").ValueKind != JsonValueKind.True || models.ValueKind != JsonValueKind.Array)
-                return MetadataError(Text(available, "error") ?? "OMP не вернул список доступных моделей.", state);
+                return MetadataError(RpcError(available, info) ?? "OMP не вернул список доступных моделей.", state);
             if (!IsAvailable(models, provider, id, upstream))
-                return MetadataError($"Модель OMP '{selector}' недоступна. Проверьте enabledModels и авторизацию через omp login.", state);
+                return MetadataError($"Модель OMP '{_proxy.Redact(selector, info)}' недоступна. Проверьте enabledModels и авторизацию через omp login.", state);
 
             thinkingLevel = Text(data, "configuredThinkingLevel");
             return new(true, selector);
@@ -187,6 +189,9 @@ internal sealed class OmpClient(Settings settings) : IScreenshotProvider
             return MetadataError("Не удалось прочитать сведения о выбранной модели OMP.", state);
         }
     }
+
+    private string? RpcError(JsonElement frame, ProcessStartInfo info) =>
+        Text(frame, "error") is { } error ? _proxy.Redact(error, info) : null;
 
     private static JsonDocument? FindResponse(string ndjson, string id)
     {

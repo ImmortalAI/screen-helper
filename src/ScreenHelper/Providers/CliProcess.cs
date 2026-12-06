@@ -34,8 +34,10 @@ internal static class CliProcess
 
     public static async Task<ProviderResult> RunAsync(
         ProcessStartInfo startInfo, string providerName, string prompt, int timeoutSeconds,
-        CancellationToken deadline = default)
+        CancellationToken deadline = default, CliProxy? proxy = null)
     {
+        string Redact(string detail) => proxy?.Redact(detail, startInfo) ?? detail;
+
         int seconds = EffectiveTimeout(timeoutSeconds);
         using var timeout = deadline.CanBeCanceled ? null : new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         var token = timeout?.Token ?? deadline;
@@ -53,7 +55,7 @@ internal static class CliProcess
         }
         catch (Win32Exception ex)
         {
-            return new(false, $"Не удалось запустить {providerName} CLI. Проверьте установку и путь к программе.\n\n{ex.Message}");
+            return new(false, $"Не удалось запустить {providerName} CLI. Проверьте установку и путь к программе.\n\n{Redact(ex.Message)}");
         }
 
         using var stdoutReader = process.StandardOutput;
@@ -66,7 +68,7 @@ internal static class CliProcess
         {
             // No start signal was sent: closing stdin lets the worker exit without running the CLI.
             process.StandardInput.Dispose();
-            return new(false, $"Не удалось подготовить запуск {providerName} CLI.\n\n{ex.Message}");
+            return new(false, $"Не удалось подготовить запуск {providerName} CLI.\n\n{Redact(ex.Message)}");
         }
 
         try
@@ -81,7 +83,7 @@ internal static class CliProcess
             var output = stdout.Result.Trim();
             int exitCode = process.ExitCode;
             if (exitCode == 0 && output.Length != 0)
-                return new(true, output, stderr.Result);
+                return new(true, output, Redact(stderr.Result));
 
             var summary = exitCode == 0
                 ? $"Пустой ответ от {providerName}."
@@ -89,7 +91,7 @@ internal static class CliProcess
             var detail = stderr.Result.Trim();
             if (detail.Length == 0)
                 detail = output;
-            return new(false, detail.Length == 0 ? summary : $"{summary}\n\n{detail}");
+            return new(false, detail.Length == 0 ? summary : $"{summary}\n\n{Redact(detail)}");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -108,7 +110,7 @@ internal static class CliProcess
             }
             catch (Exception ex) when (ex is Win32Exception or AggregateException)
             {
-                message += $"\n\nНе удалось завершить процесс: {ex.Message}";
+                message += $"\n\nНе удалось завершить процесс: {Redact(ex.Message)}";
             }
             return new(false, message);
         }
