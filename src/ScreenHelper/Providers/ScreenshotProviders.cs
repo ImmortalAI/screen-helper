@@ -9,7 +9,7 @@ internal interface IScreenshotProvider
     Task<ProviderResult> AskAsync(string screenshotPath, string prompt);
 }
 
-internal readonly record struct ProviderResult(bool Success, string Text);
+internal readonly record struct ProviderResult(bool Success, string Text, string? Diagnostics = null);
 
 internal static class ScreenshotProviders
 {
@@ -17,7 +17,8 @@ internal static class ScreenshotProviders
     {
         "claude" => new ClaudeClient(settings),
         "codex" => new CodexClient(settings),
+        "omp" => new OmpClient(settings),
         _ => throw new InvalidOperationException(
-            $"Неизвестный провайдер '{settings.Provider}'. Укажите 'claude' или 'codex' в поле Provider файла config.json."),
+            $"Неизвестный провайдер '{settings.Provider}'. Укажите 'claude', 'codex' или 'omp' в поле Provider файла config.json."),
     };
 }

@@ -1,8 +1,8 @@
 # AGENTS.md — Screen Helper
 
 Гид по кодовой базе для правок. Приложение: по глобальному хоткею делает снимок
-**всего экрана**, сразу передаёт его в выбранный Claude CLI или Codex CLI и
-показывает ответ в оверлее, **невидимом на записи экрана**.
+**всего экрана**, сразу передаёт его в выбранный Claude CLI, Codex CLI или OMP
+и показывает ответ в оверлее, **невидимом на записи экрана**.
 
 Стек: **C# / .NET 10 LTS / WPF** (+ WinForms только ради `NotifyIcon`). Для сборки
 нужен .NET 10 SDK; для опубликованного `win-x64` `.exe` без SDK — .NET Desktop Runtime 10 x64.
@@ -45,6 +45,7 @@ src/ScreenHelper/
     ScreenshotProviders.cs   Контракт и выбор провайдера из настроек.
     ClaudeClient.cs          Запуск `claude -p` с доступом к Read.
     CodexClient.cs           Запуск `codex exec` с PNG как вложением.
+    OmpClient.cs             Проверка модели и запуск `omp -p` с вложением `@файл`.
     CliProcess.cs            Асинхронный запуск CLI, stdout/stderr и таймаут.
     CliWorker.cs             Служебный запуск CLI после привязки к Windows Job Object.
 
@@ -93,8 +94,8 @@ src/ScreenHelper/
   видимое окно ДОЛЖНО вызывать `WindowShield.Apply`, иначе оно будет видно на записи.
 
 - **Промпт идёт через stdin, не как аргумент.** `{FILE}` — только имя файла:
-  Claude читает его Read-tool'ом, а Codex получает через `--image`. В обоих
-  случаях `WorkingDirectory` должен быть каталогом со скриншотом.
+  Claude читает его Read-tool'ом, Codex получает через `--image`, OMP — через
+  `@файл`. `WorkingDirectory` должен быть каталогом со скриншотом.
 
 - **`--allowed-tools Read` обязателен** (в `Settings.ClaudeExtraArgs`). Без него Claude в
   режиме `-p` не имеет права прочитать картинку и не сможет ничего запросить интерактивно.
@@ -102,6 +103,7 @@ src/ScreenHelper/
 - **Запуск на Windows:** `ClaudeClient` использует `cmd.exe /c` для поддержки
   npm-шимов; `CodexClient` запускает нативный `codex.exe` напрямую, с
   `--skip-git-repo-check`, песочницей `read-only` и `--ephemeral`.
+  `OmpClient` запускает нативный `omp.exe` с `--no-tools` и `--no-session`.
 
 - **UTF-8 на всех потоках** (`StandardInput/Output/ErrorEncoding`) — промпт и ответ на русском.
 
@@ -158,4 +160,4 @@ dotnet publish src/ScreenHelper/ScreenHelper.csproj -c Release -r win-x64 `    #
   --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-Установка, вход и проверка обоих провайдеров: [README.md](README.md#требования).
+Установка, вход и проверка провайдеров: [README.md](README.md#требования).
