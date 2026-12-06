@@ -8,8 +8,8 @@
 скриншотах** (демонстрация экрана в Zoom/Teams/OBS/Win+G, `PrintScreen`). Для
 пользователя они видны, для любого захвата — нет.
 
-> Платформа: Windows 10 версии **2004 (build 19041)** или новее / Windows 11.
-> Стек: C# / .NET 8 / WPF.
+> Платформа: Windows (см. [поддерживаемые версии](#требования)).
+> Стек: C# / .NET 10 LTS / WPF.
 
 ---
 
@@ -41,8 +41,11 @@
 
 ## Требования
 
-- **Windows 10 2004+ / Windows 11**
-- **.NET 8 SDK** — <https://dotnet.microsoft.com/download/dotnet/8.0>
+- **Windows 11** или **Windows 10 21H2 LTSC/Enterprise** в редакции из
+  [списка поддерживаемых ОС для .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows).
+- **.NET 10 SDK** для сборки — <https://dotnet.microsoft.com/download/dotnet/10.0>.
+- **.NET Desktop Runtime 10 x64** для запуска опубликованного `win-x64` `.exe`
+  без SDK. Обычного .NET Runtime для WPF недостаточно.
 - **Claude CLI**, доступный в `PATH` как `claude`
 
 ### Установка Claude CLI
@@ -121,9 +124,9 @@ dotnet publish src/ScreenHelper/ScreenHelper.csproj -c Release -r win-x64 `
 
 ## Ограничения / заметки
 
-- **WDA_EXCLUDEFROMCAPTURE** работает только на Windows 10 2004+. На более старых
-  системах используется `WDA_MONITOR` (тоже скрывает от записи, но с чуть иным
-  поведением у отдельных приложений захвата).
+- **WDA_EXCLUDEFROMCAPTURE** доступен с Windows 10 версии 2004 (build 19041);
+  `WDA_MONITOR` — запасной вариант. Это минимум для флага, а не для поддержки
+  ОС в .NET 10.
 - Снимается **весь виртуальный рабочий стол** (все мониторы) в физических пикселях.
 - Приложение технически создаёт окна, но это безрамочные topmost-оверлеи-HUD —
   без заголовков, без панели задач, без Alt+Tab и невидимые для захвата. Это

@@ -4,9 +4,10 @@
 **всего экрана**, сразу шлёт его в установленный `claude` CLI и показывает ответ в
 оверлее, **невидимом на записи экрана**.
 
-Стек: **C# / .NET 8 / WPF** (+ WinForms только ради `NotifyIcon`). Платформа:
-**Windows 10 2004+ / Windows 11** (нужен `WDA_EXCLUDEFROMCAPTURE`). Собирается и
-запускается только под Windows — на macOS/Linux не компилируется (WPF Windows-only).
+Стек: **C# / .NET 10 LTS / WPF** (+ WinForms только ради `NotifyIcon`). Для сборки
+нужен .NET 10 SDK; для опубликованного `win-x64` `.exe` без SDK — .NET Desktop Runtime 10 x64.
+Приложение запускается только на Windows: Windows 11 или Windows 10 21H2 LTSC/Enterprise
+из [списка поддерживаемых ОС для .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows).
 
 ---
 
@@ -137,7 +138,8 @@ src/ScreenHelper/
 
 ## Ограничения (известные)
 
-- `WDA_EXCLUDEFROMCAPTURE` — только Win10 2004+; иначе fallback `WDA_MONITOR`.
+- `WDA_EXCLUDEFROMCAPTURE` доступен с Windows 10 2004 (build 19041); fallback
+  `WDA_MONITOR`. Минимум для флага не определяет поддержку ОС в .NET 10.
 - `ResultWindow` позиционируется по `SystemParameters.WorkArea` (рабочая область основного
   монитора, DIP) — правый нижний угол.
 - При изменении дефолтного промпта уже существующий `%APPDATA%\ScreenHelper\config.json`
