@@ -72,7 +72,7 @@ internal static class Program
                 "Entities, raw HTML and an image caption must remain visible as text.");
             Require(text.Contains(@"\(x\) \[y\]") && text.Contains(@"\[тоже код\]"), "LaTeX-like code was rewritten.");
             Require(!ApplicationCommands.Print.CanExecute(null, view), "A HUD command would open a separate print dialog.");
-            SavePreview((FrameworkElement)window.Content, args[0]);
+            SavePreview(window, args[0]);
 
             window.ShowResult("До формулы.\n$$x+y$$\nМежду формулами.\n\\[a+b\\]\nПосле формулы.");
             Require(view.Document.Blocks.OfType<BlockUIContainer>().Count() == 2 &&
@@ -109,11 +109,11 @@ internal static class Program
     private static bool HasStroke(Drawing drawing) => drawing is GeometryDrawing { Pen: not null } ||
         drawing is DrawingGroup group && group.Children.Any(HasStroke);
 
-    private static void SavePreview(FrameworkElement card, string path)
+    private static void SavePreview(Window window, string path)
     {
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(card.ActualWidth), (int)Math.Ceiling(card.ActualHeight),
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth), (int)Math.Ceiling(window.ActualHeight),
             96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(card);
+        bitmap.Render((Visual)window.Content);
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
         using var output = File.Create(path);
