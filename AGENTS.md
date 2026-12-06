@@ -1,8 +1,8 @@
 # AGENTS.md — Screen Helper
 
 Гид по кодовой базе для правок. Приложение: по глобальному хоткею делает снимок
-**всего экрана**, сразу шлёт его в установленный `claude` CLI и показывает ответ в
-оверлее, **невидимом на записи экрана**.
+**всего экрана**, сразу передаёт его в выбранный Claude CLI или Codex CLI и
+показывает ответ в оверлее, **невидимом на записи экрана**.
 
 Стек: **C# / .NET 10 LTS / WPF** (+ WinForms только ради `NotifyIcon`). Для сборки
 нужен .NET 10 SDK; для опубликованного `win-x64` `.exe` без SDK — .NET Desktop Runtime 10 x64.
@@ -41,8 +41,12 @@ src/ScreenHelper/
   Capture/
     ScreenCapture.cs       Снимок всего виртуального экрана (GDI) + сохранение в PNG.
 
-  Claude/
-    ClaudeClient.cs        Запуск `claude -p`, промпт через stdin, чтение stdout, таймаут.
+  Providers/
+    ScreenshotProviders.cs   Контракт и выбор провайдера из настроек.
+    ClaudeClient.cs          Запуск `claude -p` с доступом к Read.
+    CodexClient.cs           Запуск `codex exec` с PNG как вложением.
+    CliProcess.cs            Асинхронный запуск CLI, stdout/stderr и таймаут.
+    CliWorker.cs             Служебный запуск CLI после привязки к Windows Job Object.
 
   Ui/
     ResultWindow           Карточка: спиннер загрузки -> текст ответа/ошибки. Без кнопки
@@ -69,9 +73,9 @@ src/ScreenHelper/
    сохраняется в `%TEMP%\ScreenHelper\shot_<timestamp>.png` через `SavePng` и сразу
    освобождается (`using`).
 3. **`ShowLoadingWindow()`** — новая `ResultWindow` со спиннером, сохраняется в `_resultWindow`.
-4. **`QueryClaudeAsync(window, ...)`** → `ClaudeClient.AskAsync(prompt, workDir)`:
-   промпт (`PromptTemplate` с подстановкой `{FILE}` = имя файла) уходит в stdin, ответ
-   читается из stdout. Рабочая папка процесса = каталог со скриншотом.
+4. **`IScreenshotProvider.AskAsync(filePath, prompt)`**: промпт (`PromptTemplate`
+   с подстановкой `{FILE}` = имя файла) уходит в stdin, ответ читается из stdout.
+   Рабочая папка процесса = каталог со скриншотом.
 5. **Показ результата:** если `window.IsLoaded` (карточку не закрыли/не заменили) —
    `window.ShowResult(...)` либо `window.ShowError(...)`. PNG удаляется в `finally`.
 6. **Авто-исчезновение:** `ShowResult/ShowError` запускают в `ResultWindow` таймер на 5 с;
@@ -88,17 +92,16 @@ src/ScreenHelper/
   момента HWND ещё не существует и `SetWindowDisplayAffinity` не на что ставить. Любое новое
   видимое окно ДОЛЖНО вызывать `WindowShield.Apply`, иначе оно будет видно на записи.
 
-- **Промпт идёт через stdin, не как аргумент.** `claude -p` читает промпт из stdin (проверено).
-  Так мы избегаем кавычек/переносов/экранирования. `{FILE}` — только имя файла; Claude читает
-  его Read-tool'ом относительно рабочей папки процесса. Поэтому `WorkingDirectory` = каталог
-  со скриншотом обязателен.
+- **Промпт идёт через stdin, не как аргумент.** `{FILE}` — только имя файла:
+  Claude читает его Read-tool'ом, а Codex получает через `--image`. В обоих
+  случаях `WorkingDirectory` должен быть каталогом со скриншотом.
 
 - **`--allowed-tools Read` обязателен** (в `Settings.ClaudeExtraArgs`). Без него Claude в
   режиме `-p` не имеет права прочитать картинку и не сможет ничего запросить интерактивно.
 
-- **Windows-запуск через `cmd.exe /c`.** На Windows `claude` — это `.cmd`-шим, который
-  `UseShellExecute=false` не находит напрямую. Флаги без пробелов, промпт в stdin — поэтому
-  кавычить нечего. На не-Windows зовём исполняемый файл напрямую (для отладки; прод — Windows).
+- **Запуск на Windows:** `ClaudeClient` использует `cmd.exe /c` для поддержки
+  npm-шимов; `CodexClient` запускает нативный `codex.exe` напрямую, с
+  `--skip-git-repo-check`, песочницей `read-only` и `--ephemeral`.
 
 - **UTF-8 на всех потоках** (`StandardInput/Output/ErrorEncoding`) — промпт и ответ на русском.
 
@@ -123,12 +126,12 @@ src/ScreenHelper/
 | Задача | Файл(ы) |
 |---|---|
 | Дефолтный хоткей / промпт / аргументы CLI / таймаут | `Settings.cs` |
-| Формат/логика вызова claude (флаги, стриминг, output-format) | `Claude/ClaudeClient.cs` |
+| Выбор и запуск провайдеров, флаги CLI | `Providers/` |
 | Внешний вид карточки, копирование, позиция, время авто-исчезновения (`DismissDelay`) | `Ui/ResultWindow.xaml(.cs)` |
 | Пункты меню трея, иконка, балуны | `AppController.cs` (SetupTray, CreateTrayIcon) |
 | Новые P/Invoke / константы | `Native/NativeMethods.cs` |
 | Логика захвата экрана / DPI / мультимонитор | `Capture/ScreenCapture.cs` |
-| Порядок шагов всего сценария | `AppController.RunCaptureFlow` / `QueryClaudeAsync` |
+| Порядок шагов всего сценария | `AppController.RunCaptureFlow` |
 
 **Добавляете новое видимое окно?** Обязательно: `WindowStyle=None`, `ShowInTaskbar=False`,
 `Topmost=True`, и `SourceInitialized += (_,_) => WindowShield.Apply(this)`. Иначе оно
@@ -155,5 +158,4 @@ dotnet publish src/ScreenHelper/ScreenHelper.csproj -c Release -r win-x64 `    #
   --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-Проверка окружения:  `claude --version` , затем `claude -p "скажи: готово"` .
-Первый раз — авторизоваться через интерактивный `claude`.
+Установка, вход и проверка обоих провайдеров: [README.md](README.md#требования).

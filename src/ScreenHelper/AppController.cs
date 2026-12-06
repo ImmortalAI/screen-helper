@@ -2,10 +2,9 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
-using System.Threading.Tasks;
 using ScreenHelper.Capture;
-using ScreenHelper.Claude;
 using ScreenHelper.Native;
+using ScreenHelper.Providers;
 using ScreenHelper.Ui;
 using WinForms = System.Windows.Forms;
 using WpfApp = System.Windows.Application;
@@ -17,13 +16,13 @@ namespace ScreenHelper;
 
 /// <summary>
 /// Owns the app lifetime: the tray icon, the global hotkey, and the
-/// capture → select → query → show-answer pipeline.
+/// capture → query → show-answer pipeline.
 /// </summary>
 internal sealed class AppController : IDisposable
 {
     private readonly WpfApp _app;
     private readonly Settings _settings;
-    private readonly ClaudeClient _claude;
+    private readonly IScreenshotProvider _provider;
     private readonly HotKeyManager _hotKeys = new();
 
     private WinForms.NotifyIcon? _tray;
@@ -35,7 +34,7 @@ internal sealed class AppController : IDisposable
     {
         _app = app;
         _settings = Settings.Load();
-        _claude = new ClaudeClient(_settings);
+        _provider = ScreenshotProviders.Create(_settings);
     }
 
     public void Start()
@@ -106,6 +105,7 @@ internal sealed class AppController : IDisposable
     private async void RunCaptureFlow()
     {
         ResultWindow? window = null;
+        string? filePath = null;
         try
         {
             // Close any previous answer so it can't leak into the fresh shot, then grab a
@@ -114,47 +114,35 @@ internal sealed class AppController : IDisposable
 
             string workDir = Path.Combine(Path.GetTempPath(), "ScreenHelper");
             string fileName = $"shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png";
-            string filePath = Path.Combine(workDir, fileName);
+            filePath = Path.Combine(workDir, fileName);
 
             using (var full = ScreenCapture.CaptureVirtualScreen())
                 ScreenCapture.SavePng(full, filePath);
 
             window = ShowLoadingWindow();
-            await QueryClaudeAsync(window, fileName, workDir, filePath);
+            string prompt = _settings.PromptTemplate.Replace("{FILE}", fileName);
+            var result = await _provider.AskAsync(filePath, prompt);
+
+            if (!window.IsLoaded)
+                return;
+
+            if (result.Success)
+                window.ShowResult(result.Text);
+            else
+                window.ShowError(result.Text);
         }
         catch (Exception ex)
         {
-            ShowErrorInResult(window, $"Ошибка: {ex.Message}");
-        }
-    }
-
-    private async Task QueryClaudeAsync(ResultWindow window, string fileName, string workDir, string filePath)
-    {
-        string prompt = _settings.PromptTemplate.Replace("{FILE}", fileName);
-
-        ClaudeResult result;
-        try
-        {
-            result = await _claude.AskAsync(prompt, workDir);
-        }
-        catch (Exception ex)
-        {
-            ShowErrorInResult(window, $"Ошибка вызова Claude: {ex.Message}");
-            return;
+            if (window == null)
+                ShowLoadingWindow().ShowError($"Ошибка: {ex.Message}");
+            else if (window.IsLoaded)
+                window.ShowError($"Ошибка вызова {_provider.Name}: {ex.Message}");
         }
         finally
         {
-            TryDelete(filePath);
+            if (filePath != null)
+                TryDelete(filePath);
         }
-
-        // The user may have dismissed this popup while Claude was thinking.
-        if (!window.IsLoaded)
-            return;
-
-        if (result.Success)
-            window.ShowResult(result.Output);
-        else
-            window.ShowError(string.IsNullOrWhiteSpace(result.Error) ? "Пустой ответ от Claude." : result.Error);
     }
 
     // ----- Result window helpers -----
@@ -162,23 +150,13 @@ internal sealed class AppController : IDisposable
     private ResultWindow ShowLoadingWindow()
     {
         CloseResultWindow();
-        var window = new ResultWindow();
+        var window = new ResultWindow(_provider.Name);
         // If the user dismisses it before the answer arrives, forget it so a late
         // response can't touch a closed window.
         window.Closed += (_, _) => { if (ReferenceEquals(_resultWindow, window)) _resultWindow = null; };
         _resultWindow = window;
         window.Show();
         return window;
-    }
-
-    /// <summary>Shows an error in the given window, or in a fresh one if none was created yet.</summary>
-    private void ShowErrorInResult(ResultWindow? window, string message)
-    {
-        if (window == null || !window.IsLoaded)
-        {
-            window = ShowLoadingWindow();
-        }
-        window.ShowError(message);
     }
 
     private void CloseResultWindow()
@@ -197,7 +175,8 @@ internal sealed class AppController : IDisposable
     {
         try
         {
-            _settings.Save(); // make sure the file exists before opening
+            if (!File.Exists(Settings.ConfigPath))
+                _settings.Save();
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = Settings.ConfigPath,

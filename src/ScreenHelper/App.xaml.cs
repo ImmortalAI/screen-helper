@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Threading;
+using ScreenHelper.Providers;
 
 namespace ScreenHelper;
 
@@ -10,6 +11,12 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (CliWorker.TryRun(e.Args, out int exitCode))
+        {
+            Shutdown(exitCode);
+            return;
+        }
+
         base.OnStartup(e);
 
         // A background/tray app: keep running even though no window is shown at startup.

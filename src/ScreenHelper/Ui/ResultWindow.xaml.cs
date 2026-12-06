@@ -21,9 +21,11 @@ public partial class ResultWindow : Window
     private string _resultText = string.Empty;
     private bool _answered; // true once a result/error is shown (countdown may run)
 
-    public ResultWindow()
+    public ResultWindow(string providerName)
     {
         InitializeComponent();
+        ProviderNameText.Text = providerName;
+        LoadingText.Text = $"{providerName} анализирует скриншот…";
 
         _dismissTimer = new DispatcherTimer { Interval = DismissDelay };
         _dismissTimer.Tick += OnDismissTick;

@@ -59,7 +59,7 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Ellipse Width="9" Height="9" Fill="#4FC3F7" Margin="0,0,9,0" />
-                        <TextBlock Text="Claude" Foreground="#EAF2F8"
+                        <TextBlock x:Name="ProviderNameText" Foreground="#EAF2F8"
                                    FontFamily="Segoe UI Semibold" FontSize="14" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -92,7 +92,7 @@
                             </EventTrigger>
                         </Ellipse.Triggers>
                     </Ellipse>
-                    <TextBlock Text="Claude анализирует скриншот…" Foreground="#C6D2DE"
+                    <TextBlock x:Name="LoadingText" Foreground="#C6D2DE"
                                FontFamily="Segoe UI" FontSize="13"
                                VerticalAlignment="Center" Margin="12,0,0,0" />
                 </StackPanel>
