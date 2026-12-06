@@ -1,44 +1,45 @@
 using System;
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using ScreenHelper.Native;
+using ScreenHelper.Ui.Rendering;
 
 namespace ScreenHelper.Ui;
 
 /// <summary>
 /// The answer popup: a topmost, capture-excluded card that first shows a spinner and
-/// then the Claude response (or an error). It has no close button — once the answer is
-/// shown it auto-dismisses after <see cref="DismissDelay"/>, but the countdown pauses
-/// while the mouse is over the card. Draggable by its header.
+/// then the selected provider's response (or an error). The configured countdown
+/// pauses while the mouse is over the card. Draggable by its header.
 /// </summary>
 public partial class ResultWindow : Window
 {
-    private static readonly TimeSpan DismissDelay = TimeSpan.FromSeconds(5);
-
-    private readonly DispatcherTimer _dismissTimer;
+    private readonly DispatcherTimer? _dismissTimer;
     private string _resultText = string.Empty;
     private bool _answered; // true once a result/error is shown (countdown may run)
 
-    public ResultWindow(string providerName)
+    public ResultWindow(string providerName, TimeSpan dismissDelay)
     {
         InitializeComponent();
         ProviderNameText.Text = providerName;
         LoadingText.Text = $"{providerName} анализирует скриншот…";
 
-        _dismissTimer = new DispatcherTimer { Interval = DismissDelay };
-        _dismissTimer.Tick += OnDismissTick;
+        if (dismissDelay > TimeSpan.Zero)
+        {
+            _dismissTimer = new DispatcherTimer { Interval = dismissDelay };
+            _dismissTimer.Tick += OnDismissTick;
+        }
 
         SourceInitialized += (_, _) => WindowShield.Apply(this);
         Loaded += OnLoaded;
-        Closed += (_, _) => _dismissTimer.Stop();
+        Closed += (_, _) => _dismissTimer?.Stop();
 
         // Esc still works as an instant dismiss even without a button.
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
         // Pause the auto-dismiss while the pointer is over the popup.
-        MouseEnter += (_, _) => _dismissTimer.Stop();
+        MouseEnter += (_, _) => _dismissTimer?.Stop();
         MouseLeave += (_, _) => { if (_answered) RestartDismissCountdown(); };
 
         Header.MouseLeftButtonDown += (_, e) =>
@@ -59,23 +60,22 @@ public partial class ResultWindow : Window
     /// <summary>Replaces the spinner with the answer, enables copy, and starts auto-dismiss.</summary>
     public void ShowResult(string text)
     {
-        _resultText = text;
-        LoadingPanel.Visibility = Visibility.Collapsed;
-        ResultText.Text = text;
-        ResultText.Foreground = new SolidColorBrush(Color.FromRgb(0xEA, 0xF2, 0xF8));
-        ResultText.Visibility = Visibility.Visible;
-        CopyButton.Visibility = Visibility.Visible;
-        OnAnswerShown();
+        _resultText = text; // The copy button preserves the original Markdown.
+        ShowDocument(MarkdownFlowRenderer.Render(text));
     }
 
     /// <summary>Replaces the spinner with an error message and starts auto-dismiss.</summary>
     public void ShowError(string message)
     {
         _resultText = message;
+        ShowDocument(MarkdownFlowRenderer.RenderError(message));
+    }
+
+    private void ShowDocument(FlowDocument document)
+    {
         LoadingPanel.Visibility = Visibility.Collapsed;
-        ResultText.Text = message;
-        ResultText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9E, 0x9E));
-        ResultText.Visibility = Visibility.Visible;
+        ResultView.Document = document;
+        ResultView.Visibility = Visibility.Visible;
         CopyButton.Visibility = Visibility.Visible;
         OnAnswerShown();
     }
@@ -92,13 +92,15 @@ public partial class ResultWindow : Window
 
     private void RestartDismissCountdown()
     {
+        if (_dismissTimer == null)
+            return;
         _dismissTimer.Stop();
         _dismissTimer.Start();
     }
 
     private void OnDismissTick(object? sender, EventArgs e)
     {
-        _dismissTimer.Stop();
+        _dismissTimer?.Stop();
 
         // Safety net: if the pointer slipped back over the card, keep it open.
         if (IsMouseOver)
