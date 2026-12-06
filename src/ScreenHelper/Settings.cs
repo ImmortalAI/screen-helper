@@ -37,6 +37,14 @@ public sealed class Settings
     /// <summary>OMP vision model as provider/id; null lets OMP choose the initial model.</summary>
     public string? OmpModel { get; set; }
 
+    /// <summary>Optional outbound proxy environment overrides for Codex.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string?>? CodexProxy { get; set; }
+
+    /// <summary>Optional outbound proxy environment overrides for OMP.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string?>? OmpProxy { get; set; }
+
     /// <summary>
     /// Prompt sent to the selected CLI. <c>{FILE}</c> is replaced with the screenshot filename.
     /// The screenshot lives in the process working directory, so a bare filename is enough.

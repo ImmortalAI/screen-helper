@@ -5,11 +5,13 @@ namespace ScreenHelper.Providers;
 
 internal sealed class CodexClient(Settings settings) : IScreenshotProvider
 {
+    private readonly CliProxy _proxy = new(settings.CodexProxy);
+
     public string Name => "Codex";
 
     public Task<ProviderResult> AskAsync(string screenshotPath, string prompt)
     {
-        var info = CliProcess.CreateStartInfo(settings.CodexExecutable, Path.GetDirectoryName(screenshotPath)!);
+        var info = _proxy.CreateStartInfo(settings.CodexExecutable, Path.GetDirectoryName(screenshotPath)!);
         var args = info.ArgumentList;
         args.Add("exec");
         args.Add("--skip-git-repo-check");
@@ -20,6 +22,6 @@ internal sealed class CodexClient(Settings settings) : IScreenshotProvider
         args.Add(Path.GetFileName(screenshotPath));
         args.Add("--");
         args.Add("-");
-        return CliProcess.RunAsync(info, Name, prompt, settings.TimeoutSeconds);
+        return CliProcess.RunAsync(info, Name, prompt, settings.TimeoutSeconds, proxy: _proxy);
     }
 }
