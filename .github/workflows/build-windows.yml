@@ -92,6 +92,7 @@ jobs:
               $text = Get-Content -Raw -LiteralPath (Join-Path $folder $file)
               Add-Content -LiteralPath $notice -Encoding utf8 -Value "`n$id $version -- $file`n`n$text"
             }
+          }
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v6
